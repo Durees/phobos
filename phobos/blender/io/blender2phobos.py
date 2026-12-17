@@ -70,12 +70,8 @@ def deriveMaterial(mat, logging=False, errors=None):
         b41Export = bpy.app.version[0] > 4 or (bpy.app.version[0] == 4 and bpy.app.version[1] >= 1)
         if "Specular BSDF" in mat.node_tree.nodes.keys():
             diffuse_color = mat.node_tree.nodes["Specular BSDF"].inputs["Base Color"].default_value
-            if b41Export:
-                specular_color = mat.node_tree.nodes["Specular BSDF"].inputs["Specular Tint"].default_value
-                emissive = mat.node_tree.nodes["Specular BSDF"].inputs["Emission Color"].default_value
-            else:
-                specular_color = mat.node_tree.nodes["Specular BSDF"].inputs["Specular"].default_value
-                emissive = mat.node_tree.nodes["Specular BSDF"].inputs["Emissive Color"].default_value
+            specular_color = mat.node_tree.nodes["Specular BSDF"].inputs["Specular"].default_value
+            emissive = mat.node_tree.nodes["Specular BSDF"].inputs["Emissive Color"].default_value
             shininess = 1-mat.node_tree.nodes["Specular BSDF"].inputs["Roughness"].default_value
             transparency = mat.node_tree.nodes["Specular BSDF"].inputs["Transparency"].default_value
         elif "Principled BSDF" in mat.node_tree.nodes.keys():

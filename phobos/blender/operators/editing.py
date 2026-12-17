@@ -244,13 +244,13 @@ class MoveToSceneOperator(Operator):
         if self.new and self.init:
             for obj in oldscene.objects:
                 if obj.name not in newscene.objects:
-                    newscene.objects.link(obj)
-                    newscene.update()
+                    newscene.collection.objects.link(obj)
+                    context.view_layer.update()
 
         # in any case, make sure to move selected objects objects to scene
         for obj in moveobjs:
             if obj.name not in newscene.objects:
-                newscene.objects.link(obj)
+                newscene.collection.objects.link(obj)
 
         # make the objects single user in the new scene
         if self.truecopy:
@@ -268,7 +268,6 @@ class MoveToSceneOperator(Operator):
                 object=True,
                 obdata=not self.link_obdata,
                 material=not self.link_material,
-                texture=not self.link_texture,
             )
             newobjs = bpy.context.selected_objects
 
@@ -279,7 +278,10 @@ class MoveToSceneOperator(Operator):
         # remove objects from active scene and restructure the kinematic tree
         if self.remove:
             for obj in moveobjs:
-                oldscene.objects.unlink(obj)
+                for collection in tuple(obj.users_collection):
+                    if collection == oldscene.collection or (collection in oldscene.collection.children_recursive[:]
+                            and collection not in newscene.collection.children_recursive[:]):
+                        collection.objects.unlink(obj)
 
             roots = sUtils.getRoots(scene=newscene)
 
@@ -288,10 +290,10 @@ class MoveToSceneOperator(Operator):
                 bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM')
                 log("Cleared parent for new object root {}".format(obj.name), 'INFO')
 
-        newscene.layers = bUtils.defLayers(list(range(20)))
+
         sUtils.selectObjects(newscene.objects, clear=True)
         bpy.ops.phobos.sort_objects_to_layers()
-        newscene.update()
+        context.view_layer.update()
 
         log(
             "{} {} object{} to {}{}export configuration '{}'.".format(

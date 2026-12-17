@@ -269,6 +269,46 @@ class PhobosExportSettings(bpy.types.PropertyGroup):
         # DOCU missing description
         return [(mt,) * 3 for mt in phobos_defs.MESH_TYPES]
 
+    mjcf_name: StringProperty(name="Asset name", description="Optional prefix for MJCF names and folder")
+    mjcf_mode: EnumProperty(name="Source", items=(
+        ("AUTO", "Auto", "Active Phobos model or selected meshes and connected Blender hinges"),
+        ("MANUAL", "Manual hinge", "Last selected mesh rotates about its origin, others stay fixed"),
+        ("NODES", "Geometry Nodes", "Read named hinge attributes from evaluated geometry")))
+    mjcf_fixed: PointerProperty(name="Fixed mesh", type=bpy.types.Object,
+                                description="Fixed base, or leave empty to hinge to the world")
+    mjcf_moving: PointerProperty(name="Moving mesh", type=bpy.types.Object,
+                                 description="Mesh that rotates around the hinge")
+    mjcf_attributes: PointerProperty(name="Attribute source", type=bpy.types.Object,
+                                     description="Object with evaluated hinge attributes. Defaults to moving mesh")
+    mjcf_space: EnumProperty(name="Attribute space", items=(
+        ("LOCAL", "Source local", "Use the attribute object's local coordinates"),
+        ("WORLD", "World", "Use world coordinates directly")))
+    mjcf_input_angle: EnumProperty(name="Limit inputs", items=(
+        ("radian", "Radians", "Named attributes contain radians"),
+        ("degree", "Degrees", "Named attributes contain degrees")))
+    mjcf_filter_hinges: BoolProperty(name="Exclude hinge pairs", default=True,
+        description="Disable contacts only between the two bodies of each hinge")
+    mjcf_collision_mode: EnumProperty(name="Collisions", items=(
+        ("AUTO", "Auto", "Recognize open Solidify boxes with a rear lid, otherwise use visual meshes"),
+        ("SHELL", "Box + lid", "Open box and three-sided lid, local Z up and hinge on +Y"),
+        ("PROXY", "Collections", "Separate collision collections, one mesh per convex part"),
+        ("VISUAL", "Visual meshes", "Use each visual mesh as a convex collider")))
+    mjcf_fixed_collisions: PointerProperty(name="Base proxies", type=bpy.types.Collection)
+    mjcf_moving_collisions: PointerProperty(name="Moving proxies", type=bpy.types.Collection)
+    mjcf_lid_damping: FloatProperty(name="Lid damping", default=0.2, min=0.0, precision=3,
+        description="Hinge damping in N m s/rad for hollow lids without explicit joint damping")
+    mjcf_base_thickness: FloatProperty(name="Base wall", subtype="DISTANCE", unit="LENGTH", min=0,
+        description="Zero reads the evaluated Solidify thickness")
+    mjcf_lid_thickness: FloatProperty(name="Lid wall", subtype="DISTANCE", unit="LENGTH", min=0,
+        description="Zero reads the evaluated Solidify thickness")
+    mjcf_angle: EnumProperty(name="XML angles", items=(
+        ("degree", "Degrees", "MuJoCo default"),
+        ("radian", "Radians", "For scenes using compiler angle=radian")))
+    mjcf_axis: EnumProperty(name="Local axis", items=[(a,a,a) for a in "XYZ"], default="Z")
+    mjcf_limited: BoolProperty(name="Angle limits", default=True)
+    mjcf_lower: FloatProperty(name="Lower", subtype="ANGLE", default=-1.57079632679)
+    mjcf_upper: FloatProperty(name="Upper", subtype="ANGLE", default=1.57079632679)
+
     path : StringProperty(
         name='path',
         subtype='DIR_PATH',
@@ -1401,6 +1441,44 @@ class PhobosExportPanel(bpy.types.Panel):
 
         # export robot model options
         layout.prop(expsets, "path")
+        mj = layout.box()
+        mj.label(text="MuJoCo / MJCF", icon="CONSTRAINT")
+        mj.prop(expsets, "mjcf_name")
+        mj.prop(expsets, "mjcf_mode")
+        mj.prop(expsets, "mjcf_angle")
+        if expsets.mjcf_mode == "NODES":
+            mj.prop(expsets, "mjcf_fixed")
+            mj.prop(expsets, "mjcf_moving")
+            mj.prop(expsets, "mjcf_attributes")
+            mj.prop(expsets, "mjcf_space")
+            mj.prop(expsets, "mjcf_input_angle")
+            mj.prop(expsets, "mjcf_collision_mode")
+            if expsets.mjcf_collision_mode == "PROXY":
+                if expsets.mjcf_fixed:
+                    mj.prop(expsets, "mjcf_fixed_collisions")
+                mj.prop(expsets, "mjcf_moving_collisions")
+                mj.label(text="One mesh per convex part")
+            elif expsets.mjcf_collision_mode == "SHELL":
+                mj.prop(expsets, "mjcf_base_thickness")
+                mj.prop(expsets, "mjcf_lid_thickness")
+                mj.label(text="0 = Solidify thickness")
+                mj.label(text="Z up, hinge on +Y")
+            if expsets.mjcf_collision_mode in {"AUTO", "SHELL"}:
+                mj.prop(expsets, "mjcf_lid_damping")
+            mj.label(text="Vector: hinge_position, hinge_axis")
+            mj.label(text="Float: hinge_lower, hinge_upper")
+        elif expsets.mjcf_mode == "MANUAL":
+            mj.label(text="Active mesh rotates at its origin")
+            mj.prop(expsets, "mjcf_axis", expand=True)
+            mj.prop(expsets, "mjcf_limited")
+            if expsets.mjcf_limited:
+                row = mj.row(align=True)
+                row.prop(expsets, "mjcf_lower")
+                row.prop(expsets, "mjcf_upper")
+        else:
+            mj.label(text="Active model or selected meshes")
+        mj.prop(expsets, "mjcf_filter_hinges")
+        mj.operator("phobos.export_mjcf_asset", icon="EXPORT")
         ginlayout = self.layout.split()
         g1 = ginlayout.column(align=True)
         g1.prop(expsets, "exportTextures")
@@ -2012,8 +2090,21 @@ def unregister():
     prev_collections.clear()
 
     print("Unregistering classes...")
-    # Unregister classes
-    for cls in REGISTER_CLASSES:
+    for owner, names in (
+        (bpy.types.Object, "phobostype phobosmatrixinfo"),
+        (bpy.types.Scene, "phobospropcategories phobossearch phoboswireframesettings "
+                          "phobosexportsettings active_ModelPose preview_visible redraw_preview"),
+        (bpy.types.WindowManager, "draw_jointaxes jointaxes_length draw_submechanisms draw_jointnames "
+                                  "draw_messages phobos_msg_count phobos_msg_scroll draw_progress progress"),
+    ):
+        for name in names.split():
+            if hasattr(owner, name):
+                delattr(owner, name)
+    for name in phobos_defs.MESH_TYPES:
+        delattr(bpy.types.Scene, "export_mesh_" + name)
+    for name in phobos_defs.EXPORT_TYPES:
+        delattr(bpy.types.Scene, "export_entity_" + name)
+    for cls in reversed(REGISTER_CLASSES):
         bpy.utils.unregister_class(cls)
 
     print("Unregistering manuals...")

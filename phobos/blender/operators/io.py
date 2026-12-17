@@ -988,7 +988,33 @@ class ImportModelOperator(bpy.types.Operator):
 #         bpy.ops.scene.reload_models_and_poses_operator()
 #         return {'FINISHED'}
 
+class ExportMJCFAsset(Operator):
+    """Export model.xml and assets.xml in a new folder under the export path"""
+
+    bl_idname = "phobos.export_mjcf_asset"
+    bl_label = "Export MJCF Asset (.xml)"
+
+    @classmethod
+    def poll(cls, context):
+        return context.mode == 'OBJECT' and (
+            context.scene.phobosexportsettings.mjcf_mode == "NODES" or bool(context.selected_objects))
+
+    def execute(self, context):
+        from ..io.mjcf import export_asset
+        try:
+            path, count = export_asset(context)
+        except (ValueError, KeyError, TypeError, OSError, RuntimeError) as exc:
+            self.report({'ERROR'}, f"MJCF: {exc}")
+            return {'CANCELLED'}
+        if not count:
+            self.report({'WARNING'}, f"No movable joint found. Static model: {path}")
+        else:
+            self.report({'INFO'}, f"MJCF: {count} joint(s) — {path}")
+        return {'FINISHED'}
+
+
 classes = (
+    ExportMJCFAsset,
     ExportSceneOperator,
     ExportModelOperator,
     ImportModelOperator,

@@ -342,17 +342,21 @@ def parse_obj(filepath):
     }
     s_info = {k: [] for k in keys}
     with open(filepath, "r") as f:
-        for line in f.readlines():
-            for key in keys:
-                if line.startswith(key):
-                    s_info[key].append(line[len(key):].strip())
+        for line in f:
+            fields = line.partition("#")[0].split()
+            if fields and fields[0] in s_info:
+                key = fields[0]
+                values = fields[1:]
+                if key in shapes:
+                    values = (values + ["0"] * shapes[key])[:shapes[key]]
+                s_info[key].append(" ".join(values))
     n_info = {
-        info_names[k]: np.fromstring("\n".join(s_info[k]), sep=" ", dtype=np.single).reshape((-1, shapes[k]))
+        info_names[k]: np.asarray([row.split() for row in s_info[k]], dtype=np.single).reshape((-1, shapes[k]))
         for k in shapes.keys()
     }
     for key in [k for k in keys if k not in shapes.keys()]:
         if key == "f":
-            n_info[info_names[key]] = [[np.fromstring(corner.strip().replace("//", "/0/"), sep="/", dtype=np.intc) - np.ones(3, dtype=np.intc) for corner in line.strip().split(" ")] for line in s_info[key]]
+            n_info[info_names[key]] = [[np.array([int(index or 0) - 1 for index in (corner.split("/") + ["", ""])[:3]], dtype=np.intc) for corner in line.strip().split(" ")] for line in s_info[key]]
         else:  # key == "l"
             n_info[info_names[key]] = [np.fromstring(line.strip(), sep=" ", dtype=np.intc) for line in s_info[key]]
     return n_info

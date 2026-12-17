@@ -114,10 +114,10 @@ def draw_2dpolygon(left, top, width, height, linecolor=None, fillcolor=None, lin
 
     # background
     gpu.state.blend_set("ALPHA")
-    shader = gpu.shader.from_builtin('2D_SMOOTH_COLOR')
+    shader = gpu.shader.from_builtin('SMOOTH_COLOR')
     color = len(points)*[fillcolor]
     if fillcolor:
-        batch = batch_for_shader(shader, 'TRI_FAN', {"pos": points, "color": color})
+        batch = batch_for_shader(shader, 'TRIS', {"pos": points, "color": color}, indices=((0, 1, 2), (0, 2, 3)))
         batch.draw(shader)
     # frame
     if linecolor:
@@ -141,7 +141,7 @@ def draw_text(text, position, color=(1.0, 1.0, 1.0, 1.0), size=14, dpi=150, font
     """
     blf.color(font_id, *color)
     blf.position(font_id, *position, 0.25)
-    blf.size(font_id, size, dpi)
+    blf.size(font_id, size * dpi / 72)
     blf.draw(font_id, text)
 
 def get_text_width(text, size=14, dpi=150, font_id=0):
@@ -157,7 +157,7 @@ def get_text_width(text, size=14, dpi=150, font_id=0):
 
     """
     #bgl.glColor4f(*color)
-    blf.size(font_id, size, dpi)
+    blf.size(font_id, size * dpi / 72)
     return blf.dimensions(font_id, text)[0]
 
 
@@ -193,7 +193,7 @@ def draw_textbox(
     Returns:
 
     """
-    blf.size(0, textsize, 150)
+    blf.size(0, textsize * 150 / 72)
     width = blf.dimensions(0, text)[0]
     height = blf.dimensions(0, text)[1]
     if rightalign:
@@ -219,7 +219,7 @@ def draw_message(text, msgtype, slot, opacity=1.0, scroll=0):
     Returns:
 
     """
-    blf.size(0, 6, 150)
+    blf.size(0, 6 * 150 / 72)
     margin = 4
     start = 20
     if slot == 0 and scroll > 0:
@@ -285,7 +285,7 @@ def draw_joint(joint, length):
 
     points = (origin, endpoint)
     color = 2*[(0.0, 1.0, 0.0, 0.5)]
-    shader = gpu.shader.from_builtin("3D_SMOOTH_COLOR")
+    shader = gpu.shader.from_builtin("SMOOTH_COLOR")
     batch = batch_for_shader(shader, "LINE_STRIP", {"pos": points, "color": color})
     batch.draw(shader)
 
@@ -314,10 +314,7 @@ def draw_path(path, color=colors['white'], dim3=False, width=4):
         else:
             points.append(to2d(o))
     c = len(points)*[color]
-    if dim3:
-        shader = gpu.shader.from_builtin("3D_SMOOTH_COLOR")
-    else:
-        shader = gpu.shader.from_builtin("2D_SMOOTH_COLOR")
+    shader = gpu.shader.from_builtin("SMOOTH_COLOR")
     batch = batch_for_shader(shader, "LINE_STRIP", {"pos": points, "color": c})
     batch.draw(shader)
 

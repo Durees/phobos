@@ -15,6 +15,8 @@ Contains the Blender operators used to edit/add poses for Phobos models.
 
 import bpy
 import gpu
+import blf
+from gpu_extras.presets import draw_texture_2d
 from gpu_extras.batch import batch_for_shader
 from bpy.props import StringProperty, EnumProperty
 from bpy.types import Operator
@@ -203,8 +205,7 @@ def draw_preview_callback(self):
     view_height = region.height
 
     # --- Modern GPU Drawing ---
-    shader_img = gpu.shader.from_builtin('2D_IMAGE')
-    shader_bg = gpu.shader.from_builtin('2D_UNIFORM_COLOR')
+    shader_bg = gpu.shader.from_builtin('UNIFORM_COLOR')
     
     # Calculate image placement
     tex_start_x = 50
@@ -231,36 +232,22 @@ def draw_preview_callback(self):
     batch_bg = batch_for_shader(shader_bg, 'TRIS', {"pos": vertices_bg}, indices=indices_bg)
     shader_bg.bind()
     shader_bg.uniform_float("color", (0, 0, 0, 0.3))
-    gpu.state.blend_set('ALPHA')
-    batch_bg.draw(shader_bg)
-    gpu.state.blend_set('NONE')
-
-    # 2. Draw Image
-    if im.bindcode is None:
-        im.gl_load()
-    
-    shader_img.bind()
-    shader_img.uniform_int("image", im.bindcode)
-    
-    vertices_img = (
-        (tex_start_x, tex_start_y), (tex_end_x, tex_start_y),
-        (tex_start_x, tex_end_y), (tex_end_x, tex_end_y)
-    )
-    tex_coords_img = ((0, 0), (1, 0), (0, 1), (1, 1))
-
-    batch_img = batch_for_shader(
-        shader_img, 'TRI_STRIP',
-        {"pos": vertices_img, "texCoord": tex_coords_img}
-    )
-    batch_img.draw(shader_img)
+    previous = gpu.state.blend_get()
+    try:
+        gpu.state.blend_set('ALPHA')
+        batch_bg.draw(shader_bg)
+        draw_texture_2d(gpu.texture.from_image(im), (tex_start_x, tex_start_y),
+                        tex_end_x - tex_start_x, tex_end_y - tex_start_y)
+    finally:
+        gpu.state.blend_set(previous)
 
     # 3. Draw Text
     font_id = 0
     font_size = 20
-    gpu.text.size(font_id, font_size)
-    gpu.text.position(font_id, tex_start_x, tex_end_y + 20, 0)
-    gpu.text.color(font_id, 1.0, 1.0, 1.0, 1.0)
-    gpu.text.draw(font_id, active_preview.label)
+    blf.size(font_id, font_size)
+    blf.position(font_id, tex_start_x, tex_end_y + 20, 0)
+    blf.color(font_id, 1.0, 1.0, 1.0, 1.0)
+    blf.draw(font_id, active_preview.label)
 
 
 class ChangePreviewOperator(bpy.types.Operator):

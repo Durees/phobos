@@ -867,6 +867,29 @@ class Mesh(Representation, SmurfBase):
                 else:
                     log.debug(f"{self.input_file} can't be converted to bobj")
                 bpy.ops.object.delete()
+            elif self.input_type == "file_dae" and bpy.app.version >= (5, 0, 0):
+                # Blender 5 no longer ships the COLLADA operators.
+                import collada
+                document = collada.Collada(self.input_file, ignore=[collada.common.DaeUnsupportedError])
+                vertices, faces = [], []
+                for geometry in document.scene.objects("geometry"):
+                    for primitive in geometry.primitives():
+                        if hasattr(primitive, "triangleset"):
+                            primitive = primitive.triangleset()
+                        if not hasattr(primitive, "vertex_index") or primitive.vertex_index.ndim != 2:
+                            continue
+                        faces.extend((primitive.vertex_index + len(vertices)).tolist())
+                        vertices.extend(primitive.vertex.tolist())
+                if not faces:
+                    raise ValueError(f"No polygon mesh found in {self.input_file}")
+                coords = np.asarray(vertices) * (document.assetInfo.unitmeter or 1.0)
+                if document.assetInfo.upaxis == "Y_UP":
+                    coords = coords[:, [0, 2, 1]] * [1, -1, 1]
+                elif document.assetInfo.upaxis == "X_UP":
+                    coords = coords[:, [2, 1, 0]] * [-1, 1, 1]
+                self._mesh_object = bpy.data.meshes.new(self.unique_name)
+                self._mesh_object.from_pydata(coords.tolist(), [], faces)
+                self._mesh_object.update()
             elif self.input_type == "file_dae":
                 bpy.ops.wm.collada_import(filepath=self.input_file, import_units=False)
                 # import_units=True would apply the DAE included units to the whole blender scene
@@ -1109,8 +1132,17 @@ class Mesh(Representation, SmurfBase):
                 else:
                     bpy.ops.export_mesh.stl(filepath=targetpath, use_selection=True, use_mesh_modifiers=True)
             elif format.lower() == 'dae':
-                if b41Export:
-                    bpy.ops.wm.collada_export(filepath=targetpath, selected=True)
+                if bpy.app.version >= (5, 0, 0):
+                    import io
+                    import collada
+                    data = self.mesh_object
+                    data.calc_loop_triangles()
+                    mesh = trimesh.Trimesh(vertices=[tuple(v.co) for v in data.vertices],
+                                           faces=[tuple(t.vertices) for t in data.loop_triangles],
+                                           process=False)
+                    document = collada.Collada(io.BytesIO(mesh.export(file_type="dae")))
+                    document.assetInfo.upaxis = "Z_UP"
+                    document.write(targetpath)
                 else:
                     bpy.ops.wm.collada_export(filepath=targetpath, selected=True)
             elif format.lower() == "bobj":
