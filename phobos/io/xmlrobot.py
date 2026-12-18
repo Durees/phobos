@@ -17,6 +17,10 @@ log = get_logger(__name__)
 __IMPORTS__ = [x for x in dir() if not x.startswith("__")]
 
 
+class DuplicateJointError(AssertionError):
+    """Two distinct joints in one robot use the same identifier."""
+
+
 class XMLRobot(Representation):
     SUPPORTED_VERSIONS = ["1.0"]
 
@@ -31,7 +35,8 @@ class XMLRobot(Representation):
                  referenced_materials: List[representation.Material] = None,
                  transmissions: List[representation.Transmission] = None,
                  sensors=None, motors=None, plugins=None, root=None,
-                 is_human=False, urdf_version=None, xmlfile=None, _xmlfile=None):
+                 is_human=False, urdf_version=None, xmlfile=None, _xmlfile=None,
+                 sensors_that_dont_belong_to_links_or_joints=None):
         self._related_robot_instance = self
         super().__init__()
         self.joints = []
@@ -80,6 +85,14 @@ class XMLRobot(Representation):
         self.materials = materials if materials is not None else referenced_materials if referenced_materials is not None else []
         self.transmissions = transmissions if transmissions is not None else []
         self.sensors = sensors if sensors is not None else []
+        if sensors_that_dont_belong_to_links_or_joints:
+            self.sensors_that_dont_belong_to_links_or_joints = sensors_that_dont_belong_to_links_or_joints
+        # XML parsing creates the children before they have a robot. Their
+        # sensor setters buffer nested sensors until the robot owns them.
+        for owner in self.links + self.joints:
+            nested = vars(owner).pop("_sensors", None)
+            if nested:
+                self.sensors_that_dont_belong_to_links_or_joints = nested
         self.motors = motors if motors is not None else []
         if plugins is not None:
             self.motors += [m for m in _plural(plugins) if isinstance(m, representation.Motor)]
@@ -343,11 +356,14 @@ class XMLRobot(Representation):
         if type(elem) in (list, tuple):
             return [self.add_aggregate(typeName, e) for e in elem]
         if typeName in 'joints':
-            if elem.name in [str(j) for j in self.joints]:
-                if id(self.get_aggregate("joint", elem.name)) != id(elem):
-                    raise AssertionError(f"Robot has already a joint with name {elem.name}")
-                else:
-                    return
+            previous = self.get_joint(elem.name)
+            if previous is not None:
+                if previous is not elem:
+                    raise DuplicateJointError(
+                        f"Duplicate joint '{elem.name}' on child links '{previous.child}' and "
+                        f"'{elem.child}'. Give each joint in this robot a unique name."
+                    )
+                return
             self.parent_map[str(elem.child)] = (elem.name, elem.parent)
             # self.parent_map[str(elem.name)] = (elem.name, elem.parent)
             if elem.parent in self.child_map:

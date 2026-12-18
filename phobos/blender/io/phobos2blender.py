@@ -198,8 +198,6 @@ def createLink(link):
 
     # give it a proper name
     newlink.phobostype = 'link'
-    if link.name in bpy.data.objects.keys():
-        log('Object with name of new link already exists: ' + link.name, 'WARNING')
     nUtils.safelyName(newlink, link.name)
 
     # create geometric elements
@@ -262,6 +260,13 @@ def createLink(link):
 
     # write generic custom properties
     for prop, value in link.to_yaml().items():
+        # Older exports kept per-joint values here even when the pose set
+        # only contained the final joint. Explicit pose sets take precedence.
+        if prop == "pose" and isinstance(value, dict) and all(
+                isinstance(position, (int, float)) for position in value.values()):
+            for name, position in value.items():
+                newlink["pose/" + name] = position
+            continue
         if prop not in reserved_keys.LINK_KEYS:
             if type(value) == dict:
                 for k, v in value.items():
@@ -575,13 +580,20 @@ def createRobot(robot: core.Robot):
         child.matrix_local = mathutils.Matrix(joint.joint_relative_origin.to_matrix())
         createJoint(joint, child)
 
+    for pose in robot.poses:
+        for joint_name, position in pose.joints.items():
+            joint = robot.get_joint(joint_name)
+            if joint is not None:
+                newlinks[joint.child]["pose/" + pose.name] = position
+
     log("Creating {} motors...".format(len(robot.motors)), 'INFO')
     for motor in robot.motors:
         createMotor(motor, newlinks[robot.get_joint(motor.joint).child])
 
     log("Assigning model name: {}".format(robot.name), 'INFO')
     rootlink = newlinks[str(robot.get_root())]
-    rootlink['model/name'] = robot.name
+    existing = {nUtils.getModelName(r) for r in sUtils.getRoots() if r != rootlink}
+    rootlink['model/name'] = nUtils.getUniqueName(robot.name, existing)
     rootlink.pose.bones[0].custom_shape = ioUtils.getResource(('link', 'root'))
     rootlink.location = (0, 0, 0)
 

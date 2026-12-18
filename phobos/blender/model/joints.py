@@ -215,7 +215,10 @@ def setJointConstraints(
     joint['joint/limits/upper2'] = upper2
     joint.data.bones.active = joint.pose.bones[0].bone
 
-    joint.pose.bones[0].select = True
+    if bpy.app.version >= (5, 0, 0):
+        joint.pose.bones[0].select = True
+    else:
+        joint.data.bones.active.select = True
 
     remove_screwdrivers(joint)
 

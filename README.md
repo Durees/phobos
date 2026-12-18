@@ -7,7 +7,7 @@
 ![Phobos](https://github.com/dfki-ric/phobos/wiki/img/phobos_logo_small.png)
 
 Phobos is both a CLI tool and add-on for the open-source 3D modeling software
-[Blender v3.3LTS](https://www.blender.org/download/lts/3-3/) to support your robot model creation and editing.
+Blender (4.5 or newer) to support your robot model creation and editing.
 
 The Blender add-on enables the creation of WYSIWYG robot
 models for use in robot frameworks like [ROS](http://wiki.ros.org/) and
@@ -67,32 +67,30 @@ If you are on the hunt for a BiBTeX entry, check out the [FAQ section](https://g
 ## Installation
 
 ### Blender
->UPDATING: If you already have phobos installed and want to update.
-> You have to remove the old version of Phobos first and close Blender.
-> Then proceed with the installation steps explained below.
+> Before upgrading, back up any local changes to the installed add-on.
 
 >NOTE (WINDOWS): If you are using blender under Windows, make sure you have the latest version of [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/en-US/cpp/windows/latest-supported-vc-redist?view=msvc-170) installed.  Otherwise Blender's python won't work properly.
 
-To install Phobos in blender download the phobos.zip of the release or zip the phobos subdirectory (e.g. `zip -r phobos.zip phobos`)
-Phobos has several python dependencies, those have to be installed in blender before you can use phobos.
-There are two ways of installing Phobos:
-
-- Recommended:
-  1. Directly install the phobos.zip in blender: `Blender->Edit->Preferences->Addons->Install` and activate it.
-  2. Restart Blender.
-  3. Activate Phobos Add-on again.
-- (Offers inspection of the requirements before installing them) Before installing the phobos.zip you can run the script install_requirements.py with blender's python.
-  1. ```bash
-     ${BLENDER_EXECUTABLE} -b --python install_requirements.py
-     ```
-  2. Install the phobos.zip in blender: `Blender->Edit->Preferences->Addons->Install` and activate it.
+1. From the repository root, package the committed add-on with
+   `git archive --format=zip --output=phobos.zip HEAD phobos`.
+2. If dependencies are missing, review `install_requirements.py` and run
+   `"${BLENDER_EXECUTABLE}" -b --python install_requirements.py` for the target Blender version.
+3. Use **Edit → Preferences → Add-ons → Install from Disk**, choose the ZIP and enable Phobos.
 
 After installation the phobos main menu can be found on the right hand side of the 3D Viewport.
 If not already visible, one can find a very small arrow to open the Blender toolbar (purple circle showing it in the image).
 
 ![Small arrow to open the phobos toolbar widget.](https://github.com/dfki-ric/phobos/wiki/img/blender_phobos_menu_open.png)
 
-Phobos is currently tested and running with Blender v3.3 LTS.
+The Blender I/O regression suite covers Blender 4.5.1 LTS and 5.0.1.
+To run it with the add-on and dependencies installed in a disposable profile,
+see [tests/blender_io.py](tests/blender_io.py).
+
+Repeated imports get distinct model names. Duplicating a link in the same model
+gives its joint a unique name. On export, Phobos also repairs matching numbered
+copies in older scenes. For ambiguous duplicates it lists the affected links
+and cancels before writing files. Edit the joint names in Phobos, or correct
+the source URDF if the conflict occurred on import.
 
 ### CLI
 Install the requirements by executing `install_requirements.py` with the python you want to install phobos to:

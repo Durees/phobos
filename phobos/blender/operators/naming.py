@@ -13,7 +13,10 @@
 Contains all Blender operators for naming of models/objects/properties.
 """
 
+import re
+
 import bpy
+from bpy.app.handlers import persistent
 from bpy.props import BoolProperty, StringProperty
 from bpy.types import Operator
 
@@ -116,6 +119,10 @@ class NameModelOperator(Operator):
         """
         root = sUtils.getRoot(context.active_object)
         if root:
+            if any(other != root and nUtils.getModelName(other).casefold() == self.modelname.casefold()
+                   for other in sUtils.getRoots()):
+                self.report({'WARNING'}, f"Model '{self.modelname}' is already in this scene.")
+                return {'CANCELLED'}
             root["model/name"] = self.modelname
             # write model information to new root
             root.pose.bones[0].custom_shape = ioUtils.getResource(('link', 'root'))
@@ -216,9 +223,9 @@ class BatchRename(Operator):
         """
         for obj in context.selected_objects:
             obj.name = self.add.replace('*', obj.name.replace(self.find, self.replace))
-            for key in obj.keys():
-                if key == 'joint/name':
-                    obj[key] = self.add.replace('*', obj[key].replace(self.find, self.replace))
+            if 'joint/name' in obj and obj.phobostype == 'link':
+                name = self.add.replace('*', obj['joint/name'].replace(self.find, self.replace))
+                obj['joint/name'] = nUtils.getUniqueName(name or obj.name, nUtils.jointNamesInUse(obj))
         return {'FINISHED'}
 
     @classmethod
@@ -255,6 +262,12 @@ class ChangeObjectName(Operator):
 
         """
         obj = context.active_object
+
+        if obj.phobostype == 'link' and obj.parent:
+            name = self.jointname or self.newname or obj.name
+            if name in nUtils.jointNamesInUse(obj):
+                self.report({'WARNING'}, f"Joint '{name}' is already in use in this robot.")
+                return {'CANCELLED'}
 
         # rename only if necessary
         if self.newname != '' and self.newname != nUtils.getObjectName(obj):
@@ -359,15 +372,54 @@ classes = (
 )
 
 
+_object_count = None
+
+
+@persistent
+def _reset_object_count(*_):
+    global _object_count
+    _object_count = None
+
+
+@persistent
+def _name_copied_joints(scene, depsgraph):
+    """Handle Shift+D of a link. Leave new robot trees and existing data alone."""
+    global _object_count
+    if depsgraph.mode != 'VIEWPORT' or scene != bpy.context.scene:
+        return
+    previous, _object_count = _object_count, len(bpy.data.objects)
+    if previous is None or _object_count <= previous:
+        return
+    for update in depsgraph.updates:
+        if not isinstance(update.id, bpy.types.Object):
+            continue
+        link = update.id.original
+        if (link.library or getattr(link, "phobostype", None) != 'link' or not link.parent
+                or "joint/name" not in link or not link.select_get()):
+            continue
+        match = re.fullmatch(r"(.+)\.\d{3,}", link.name)
+        if not match:
+            continue
+        source = scene.objects.get(match[1])
+        if (source and source.parent == link.parent and source.phobostype == 'link'
+                and nUtils.jointName(source) == link["joint/name"]):
+            link["joint/name"] = nUtils.getUniqueName(link["joint/name"], nUtils.jointNamesInUse(link))
+
+
 def register():
     """TODO Missing documentation"""
     print("Registering operators.naming...")
     for classdef in classes:
         bpy.utils.register_class(classdef)
+    _reset_object_count()
+    bpy.app.handlers.load_post.append(_reset_object_count)
+    bpy.app.handlers.depsgraph_update_post.append(_name_copied_joints)
 
 
 def unregister():
     """TODO Missing documentation"""
     print("Unregistering operators.naming...")
+    bpy.app.handlers.depsgraph_update_post.remove(_name_copied_joints)
+    bpy.app.handlers.load_post.remove(_reset_object_count)
     for classdef in classes:
         bpy.utils.unregister_class(classdef)

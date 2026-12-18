@@ -1833,7 +1833,8 @@ class DefineJointConstraintsOperator(Operator):
                 self.joint_type = obj["joint/type"]
             if "joint/axis" in obj:
                 self.axis = obj["joint/axis"]
-            self.name = obj.get("joint/name", obj.name)
+            if len(context.selected_objects) == 1:
+                self.name = obj.get("joint/name", obj.name)
         return context.window_manager.invoke_props_dialog(self)
 
     def execute(self, context):
@@ -1942,13 +1943,17 @@ class DefineJointConstraintsOperator(Operator):
         # set properties for each joint
         if validInput:
             defined = 0
-            for joint in (obj for obj in context.selected_objects if obj.phobostype == 'link'):
-                context.view_layer.objects.active = joint
+            links = [obj for obj in context.selected_objects if obj.phobostype == 'link']
+            for joint in links:
                 if joint.parent is None or joint.parent.phobostype != "link":
                     self.report({'ERROR'}, f"Link {joint.name} has to be parented to another link before you can define a joint.")
                     return {'CANCELLED'}
-                if len(self.name) > 0:
-                    joint["joint/name"] = self.name.replace(" ", "_")
+
+            for joint in links:
+                context.view_layer.objects.active = joint
+                requested = self.name.strip().replace(" ", "_") if len(links) == 1 else ""
+                name = requested or joint.get("joint/name") or joint.name + "_joint"
+                joint["joint/name"] = nUtils.getUniqueName(name, nUtils.jointNamesInUse(joint))
 
                 jUtils.setJointConstraints(
                     joint=joint,
@@ -1971,9 +1976,6 @@ class DefineJointConstraintsOperator(Operator):
                     visualaxis=visual_axis
                 )
                 defined = defined+1
-
-                if "joint/name" not in joint:
-                    joint["joint/name"] = joint.name + "_joint"
 
                 if self.active:
                     motor_name = joint.get("joint/name", joint.name) + "_motor"

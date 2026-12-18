@@ -32,12 +32,49 @@ def getUniqueName(newname, names):
       : str -- new name that is unique in the Blender namespace
 
     """
-    i = 0
+    base = newname
+    i = 1
     while newname in names:
         numberstr = '.{0:03d}'.format(i)
-        newname = newname[: 63 - len(numberstr)] + numberstr
+        newname = base[: 63 - len(numberstr)] + numberstr
         i += 1
     return newname
+
+
+def jointName(link):
+    return link.get("joint/name", link.get("$joint/name", link.name))
+
+
+def jointNamesInUse(link):
+    from . import selection
+    root = selection.getRoot(link)
+    return {jointName(other) for other in selection.getChildren(root, ('link',))
+            if other != link and other != root}
+
+
+def copiedJointNames(links):
+    """Resolve Blender-numbered copies only. Never guess between unrelated links."""
+    groups = {}
+    for link in links:
+        groups.setdefault(jointName(link), []).append(link)
+    used = set(groups)
+    changes = {}
+    conflicts = []
+    for name, group in groups.items():
+        if len(group) < 2:
+            continue
+        group.sort(key=lambda link: link.name)
+        base = re.sub(r"\.\d{3,}$", "", group[0].name)
+        if not all(re.fullmatch(re.escape(base) + r"\.\d{3,}", link.name) for link in group[1:]):
+            conflicts.append(f"'{name}' on " + ", ".join(link.name for link in group))
+            continue
+        for link in group[1:]:
+            changes[link] = getUniqueName(name, used)
+            used.add(changes[link])
+    if conflicts:
+        raise ValueError("Duplicate joint/name: " + "; ".join(conflicts) +
+                         ". Give these links distinct joint names before exporting.")
+    return changes
 
 
 def safelyName(obj, name, phobostype=None):

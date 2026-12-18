@@ -228,7 +228,7 @@ class CameraSensor(Sensor):
     def __init__(
             self, name=None, link=None,
             height=480, width=640, hud_height=240, hud_width=0,
-            opening_height=90, opening_width=90, opening_height_rad=np.pi/2, opening_width_rad=np.pi/2,
+            opening_height=90, opening_width=90, opening_height_rad=None, opening_width_rad=None,
             depth_image=True, show_cam=False, frame_offset=1, origin=None, **kwargs):
         super().__init__(name=name, joint=None, link=link, sensortype='CameraSensor', origin=origin,
                          _sdf_type="camera", _blender_type="Camera",
@@ -279,15 +279,15 @@ class CameraSensor(Sensor):
 
     @opening_height_rad.setter
     def opening_height_rad(self, value):
-        return value*180/np.pi
+        self.opening_height = np.degrees(value)
 
     @property
     def opening_width_rad(self):
-        return self.opening_height*np.pi/180
+        return self.opening_width*np.pi/180
 
     @opening_width_rad.setter
     def opening_width_rad(self, value):
-        return value*180/np.pi
+        self.opening_width = np.degrees(value)
 
 
 class IMU(Sensor):
@@ -527,6 +527,10 @@ class SensorFactory(Representation):
         elif origin.relative_to is None and link is not None:
             origin.relative_to = link
         if sdf_type.lower() == "camera":
+            # Legacy URDFs (including example_mechanism) store hfov in degrees.
+            if (_xml is not None and _xml.find("camera/image/hfov") is not None
+                    and (kwargs.get("opening_width_rad") or 0) > 2 * np.pi):
+                kwargs["opening_width"] = kwargs.pop("opening_width_rad")
             return CameraSensor(
                 name=name,
                 link=link,

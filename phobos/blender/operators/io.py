@@ -18,7 +18,7 @@ import bpy
 from bpy.props import EnumProperty, StringProperty, BoolProperty
 from bpy.types import Operator
 
-from ..io.blender2phobos import deriveRobot
+from ..io.blender2phobos import deriveRobot, exportObjects, prepareJointNames
 from ..io.phobos2blender import createRobot
 from ..phoboslog import log, ErrorMessageWithBox
 from ..utils import blender as bUtils
@@ -28,6 +28,7 @@ from ..utils import selection as sUtils
 
 from ... import core
 from ... import defs as phobos_defs
+from ...io.xmlrobot import DuplicateJointError
 from ...utils.resources import get_default_rel_mesh_paths
 
 
@@ -155,7 +156,7 @@ class ExportModelOperator(Operator):
 
         """
         robot = deriveRobot(root)
-        if not robot.name in exportpath:
+        if os.path.basename(os.path.normpath(exportpath)) != robot.name:
             exportpath = os.path.join(exportpath, robot.name)
         export_config = []
         # go through export settings
@@ -239,51 +240,61 @@ class ExportModelOperator(Operator):
             if len(context.selectable_objects) == 0:
                 ErrorMessageWithBox("No exportable objects")
                 return {'CANCELLED'}
-            if ioUtils.getExpSettings().selectedOnly:
-                if len(prev_selected) == 0:
-                    ErrorMessageWithBox("No objects are selected to export. Deselect export option 'Selected only' or select objects")
-                    return {'CANCELLED'}
-                else:
-                    context.view_layer.objects.active = context.selected_objects[0]
-            else:
-                context.view_layer.objects.active = context.selectable_objects[0]
+            if ioUtils.getExpSettings().selectedOnly and not prev_selected:
+                self.report({'WARNING'}, "Select objects to export or disable 'Selected only'.")
+                return {'CANCELLED'}
+        roots = ioUtils.getExportModels()
+        if not self.exportall:
+            roots = [root for root in roots if nUtils.getModelName(root) == self.modelname]
+        if not roots:
+            self.report({'WARNING'}, "No matching model selected or present in scene.")
+            return {'CANCELLED'}
+
+        # Check the entire batch before writing a single file.
+        targets = {}
+        for root in roots:
+            name = root.get("model/name", "unnamed")
+            if not name.strip() or name in (".", "..") or "/" in name or "\\" in name:
+                self.report({'WARNING'}, f"Invalid model name '{name}' on '{root.name}'.")
+                return {'CANCELLED'}
+            key = name.casefold()
+            if key in targets:
+                self.report({'WARNING'}, f"Models '{targets[key]}' and '{root.name}' share export "
+                            f"name '{name}'. Rename one model first.")
+                return {'CANCELLED'}
+            targets[key] = root.name
+            try:
+                changes = prepareJointNames(exportObjects(root))
+            except ValueError as exc:
+                self.report({'WARNING'}, f"{name}: {exc}")
+                return {'CANCELLED'}
+            for link, new_name in changes.items():
+                self.report({'WARNING'}, f"Duplicate joint '{nUtils.jointName(link)}' on "
+                            f"'{link.name}' will use '{new_name}'.")
+
+        exportpath = ioUtils.getExportPath()
+        if not ioUtils.securepath(exportpath):
+            self.report({'WARNING'}, f"Cannot create export path: {exportpath}")
+            return {'CANCELLED'}
+        if prev_active is None:
+            context.view_layer.objects.active = (prev_selected or context.selectable_objects)[0]
         prev_mode = bpy.context.object.mode
         bpy.ops.object.mode_set(mode='OBJECT')
-
-        roots = ioUtils.getExportModels()
-        if not roots:
-            ErrorMessageWithBox("No properly defined models selected or present in scene.")
+        try:
+            for root in roots:
+                self.exportModel(root, exportpath)
+        except DuplicateJointError as exc:
+            self.report({'WARNING'}, str(exc))
             return {'CANCELLED'}
-        elif not self.exportall:
-            roots = [root for root in roots if nUtils.getModelName(root) == self.modelname]
-            if len(roots) > 1:
-                ErrorMessageWithBox(
-                    "Ambiguous model definitions: "
-                    + self.modelname
-                    + " exists "
-                    + str(len(roots))
-                    + " times.",
-                    "ERROR",
-                )
-                return {'CANCELLED'}
-
-        for root in roots:
-            # setup paths
-            exportpath = ioUtils.getExportPath()
-            if not ioUtils.securepath(exportpath):
-                log("Could not secure path to export to.", "ERROR")
-                continue
-            log("Export path: " + exportpath, "DEBUG")
-            self.exportModel(root, exportpath)
+        finally:
+            sUtils.selectObjects(prev_selected)
+            context.view_layer.objects.active = prev_active
+            if prev_active and prev_mode != 'OBJECT':
+                bpy.ops.object.mode_set(mode=prev_mode)
 
         log("Export successful.", "INFO", end="\n\n")
         self.report({"INFO"}, "Export successful.")
 
-        # Select previously selected objects
-        prev_active_index = prev_selected.index(prev_active) if prev_active in prev_selected else -1
-        context.view_layer.objects.active = context.selectable_objects[0]
-        bpy.ops.object.mode_set(mode=prev_mode)
-        sUtils.selectObjects(prev_selected, active=prev_active_index)
         return {'FINISHED'}
 
 
@@ -332,7 +343,11 @@ class ImportModelOperator(bpy.types.Operator):
         suffix = self.filepath.split(".")[-1]
         if suffix.lower() in phobos_defs.IMPORT_TYPES:
             log("Importing " + self.filepath + ' as ' + suffix, "INFO")
-            robot = core.Robot(inputfile=self.filepath)
+            try:
+                robot = core.Robot(inputfile=self.filepath)
+            except DuplicateJointError as exc:
+                self.report({'WARNING'}, str(exc))
+                return {'CANCELLED'}
             createRobot(robot)
             for layer in ['link', 'inertial', 'visual', 'collision', 'sensor']:
                 bUtils.toggleLayer(layer, True)

@@ -21,6 +21,7 @@ from ..io import representation, sensor_representations
 from ..io.hyrodyn import Submechanism
 from ..io.poses import JointPoseSet
 from ..io.smurfrobot import SMURFRobot
+from ..io.xmlrobot import DuplicateJointError
 from ..utils import transform, misc, git, resources
 from ..utils.misc import read_number_from_config, regex_replace, create_dir, edit_name_string, execute_shell_command, get_var, plural
 from ..utils.transform import create_transformation, inv, get_adjoint, round_array
@@ -41,6 +42,9 @@ class Robot(SMURFRobot):
             super().__init__(xmlfile=xmlfile, submechanisms_file=submechanisms_file, smurffile=smurffile,
                              verify_meshes_on_import=verify_meshes_on_import, inputfile=inputfile, description=description,
                              autogenerate_submechanisms=autogenerate_submechanisms, is_human=is_human, shallow=shallow, **kwargs)
+        except DuplicateJointError:
+            # The importer reports this validation error with both child links.
+            raise
         except Exception as e:
             log.error(f"Failed loading:\n  input: {inputfile}\n  xml: {xmlfile}\n  submechanims: {submechanisms_file}\n  smurf: {smurffile}\n"
                       f"because of:\n"+''.join(traceback.format_exception(None, e, e.__traceback__)))

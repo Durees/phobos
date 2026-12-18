@@ -425,6 +425,8 @@ def deriveLink(obj, objectlist=None, logging=True, errors=None):
     # further annotations
     annotations = {}
     for k, v in obj.items():
+        if k.startswith("pose/"):
+            continue  # Stored separately in the robot's pose sets.
         k = k.replace("link/", "").replace("$link/", "")
         if k not in reserved_keys.JOINT_KEYS+reserved_keys.MOTOR_KEYS+reserved_keys.LINK_KEYS+reserved_keys.INTERNAL_KEYS and not k.startswith("joint/") and not k.startswith("motor/"):
             if hasattr(v, "to_list"):
@@ -494,7 +496,7 @@ def deriveJoint(obj, logging=False, adjust=False, errors=None):
     axis2 = list(values.get("joint/axis2")) if "joint/axis2" in values else None
 
     return representation.Joint(
-        name=values.get("joint/name", obj.name),
+        name=nUtils.jointName(obj),
         parent=parent.get("link/name", parent.name),  # backwards compatibility
         child=obj.get("link/name", obj.name),  # backwards compatibility
         joint_type=values["joint/type"],
@@ -718,7 +720,7 @@ def deriveMotor(obj):
         annotations["type"] = obj.get("motor/type")
     return representation.Motor(
         name=obj.get("motor/name", obj.name),
-        joint=obj.get("joint/name", obj.name),
+        joint=nUtils.jointName(obj),
         **annotations
     )
 
@@ -732,9 +734,7 @@ def derivePoses(root, robot):
         for k in joint.keys():
             if k.startswith("pose/"):
                 posename = k[5:]
-                if posename not in poses:
-                    poses[posename] = {}
-                poses[posename] = {joint.get("joint/name", joint.name): joint[k]}
+                poses.setdefault(posename, {})[nUtils.jointName(joint)] = joint[k]
     pose_objects = []
     for posename, configuration in poses.items():
         pose_objects.append(JointPoseSet(robot=robot, name=posename, configuration=configuration))
@@ -863,6 +863,18 @@ def fixLinkNames(objectlist):
         if obj.phobostype == 'link':
             obj.name = obj.name.replace(" ", "_")
 
+
+def exportObjects(root):
+    return sUtils.getChildren(
+        root, selected_only=ioUtils.getExpSettings().selectedOnly, include_hidden=False
+    )
+
+
+def prepareJointNames(objects):
+    links = [obj for obj in objects if obj.phobostype == 'link' and obj.parent]
+    return nUtils.copiedJointNames(links)
+
+
 def deriveRobot(root, name='', objectlist=None):
     """
     Returns the phobos.core.Robot instance of a Phobos-Blender model.
@@ -892,11 +904,12 @@ def deriveRobot(root, name='', objectlist=None):
 
     # create tuples of objects belonging to model
     if objectlist is None:
-        objectlist = sUtils.getChildren(
-            root, selected_only=ioUtils.getExpSettings().selectedOnly, include_hidden=False
-        )
+        objectlist = exportObjects(root)
 
     fixLinkNames(objectlist)
+    for link, joint_name in prepareJointNames(objectlist).items():
+        log(f"Assigned copied link '{link.name}' joint name '{joint_name}'.", "INFO")
+        link["joint/name"] = joint_name
 
     # XMLVersion [TODO v2.1.0] Add matching constructor to phobos.core.Robot
     # TODO ErrorMessageWithBox(message="Link {} is not defined as a joint. Use Model Editing > Kinematics > Define Joint".format(obj.name))
