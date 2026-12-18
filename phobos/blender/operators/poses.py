@@ -74,7 +74,9 @@ class StorePoseOperator(Operator):
         return False
 
     def updatePoseName(self, context):
-        self.pose_name = self.pose_name.replace(" ", "_").replace(":", "_").replace("'", "_").replace('"', "_")
+        cleaned_name = self.pose_name.replace(" ", "_").replace(":", "_").replace("'", "_").replace('"', "_")
+        if cleaned_name != self.pose_name:
+            self.pose_name = cleaned_name
 
     robot_name : EnumProperty(
         items=get_robot_names, name="Robot", description="Robot to store pose for"
@@ -89,7 +91,7 @@ class StorePoseOperator(Operator):
 
     def invoke(self, context, event):
         """Opens a dialog to enter the pose name."""
-        return context.window_manager.invoke_props_dialog(self)
+        return context.window_manager.invoke_props_dialog(self, width=420)
 
     def execute(self, context):
         """
@@ -101,7 +103,8 @@ class StorePoseOperator(Operator):
 
         """
         root = sUtils.getObjectByProperty('model/name', self.robot_name)
-        poses.storePose(root, self.pose_name)
+        pose_name = self.pose_name.replace(" ", "_").replace(":", "_").replace("'", "_").replace('"', "_")
+        poses.storePose(root, pose_name)
         return {'FINISHED'}
 
 

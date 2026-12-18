@@ -167,7 +167,7 @@ def loadPose(modelname, posename):
     root = sUtils.getModelRoot(modelname)
     if not root:
         log("No model found with the name "+modelname, "ERROR")
-    links = sUtils.getChildren(root, ('link',), True, False)
+    links = sUtils.getChildren(root, ('link',), False, True)
     sUtils.selectObjects([root] + links, clear=True, active=0)
     found = False
     try:
@@ -212,7 +212,7 @@ def deletePose(modelname, posename):
     root = sUtils.getModelRoot(modelname)
     if not root:
         log("No model found with the name "+modelname, "ERROR")
-    links = sUtils.getChildren(root, ('link',), True, False)
+    links = sUtils.getChildren(root, ('link',), False, True)
     sUtils.selectObjects([root] + links, clear=True, active=0)
     found = False
     for link in (
@@ -247,7 +247,7 @@ def getPoses(modelname):
     if not root:
         log("No model found with the name " + modelname, "ERROR")
         return
-    links = sUtils.getChildren(root, ('link',), True, False)
+    links = sUtils.getChildren(root, ('link',), False, True)
     sUtils.selectObjects([root] + links, clear=True, active=0)
     poses = set()
     for link in (
